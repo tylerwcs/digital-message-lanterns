@@ -24,6 +24,7 @@ io.on('connection', (socket) => {
   console.log('A user connected');
 
   socket.on('NEW_WISH', (message) => {
+    console.log('Received NEW_WISH:', message);
     // Broadcast the wish to all connected clients
     io.emit('NEW_WISH', message);
   });

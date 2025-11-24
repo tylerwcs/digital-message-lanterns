@@ -6,7 +6,6 @@ import { io } from 'socket.io-client';
 interface LanternData {
   id: string;
   message: string;
-  drawing?: string; // base64 image data
   x: number; // percentage 0-100
   speed: number; // seconds to float up
   size: number; // scale factor
@@ -14,11 +13,9 @@ interface LanternData {
   colorVar: number; // slight hue shift
 }
 
-const getSocket = () => {
-  const isDev = import.meta.env.DEV;
-  const url = isDev ? `http://${window.location.hostname}:3000` : window.location.origin;
-  return io(url);
-};
+const isDev = import.meta.env.DEV;
+const url = isDev ? `http://${window.location.hostname}:3000` : window.location.origin;
+const socket = io(url);
 
 // --- CSS Styles ---
 const cssStyles = `
@@ -101,7 +98,6 @@ const cssStyles = `
     position: relative;
     width: 100%;
     height: 100%;
-    container-type: size;
   }
 
   .lantern-svg {
@@ -309,95 +305,6 @@ const cssStyles = `
   .join-link:hover {
     color: rgba(255,255,255,0.6);
   }
-
-  /* --- Drawing Canvas --- */
-  .lantern-editor {
-    position: relative;
-    width: 240px;
-    height: 336px; /* 100:140 aspect ratio */
-    margin: 0 auto 20px;
-    container-type: size;
-  }
-
-  .lantern-editor-bg {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    z-index: 0;
-  }
-
-  .lantern-editor-overlay {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    z-index: 1;
-  }
-
-  .lantern-editor-textarea {
-    position: absolute;
-    top: 38%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 66%;
-    height: 54%;
-    background: transparent;
-    border: none;
-    outline: none;
-    text-align: center;
-    font-family: 'Caveat', cursive; 
-    font-weight: 700;
-    color: #1a0500;
-    resize: none;
-    overflow: hidden;
-    padding: 0;
-    margin: 0;
-    /* Match getFontSize logic roughly or fix it? 
-       Since we don't know font size in advance, maybe fixed size or dynamic?
-       For preview, let's set a reasonable default or bind it. 
-    */
-    font-size: 1.8rem; 
-    line-height: 0.9;
-  }
-  
-  .lantern-editor-textarea::placeholder {
-    color: rgba(20, 10, 0, 0.3);
-  }
-
-  .lantern-editor-canvas {
-    width: 100%;
-    height: 100%;
-    /* Approximate lantern shape for clipping */
-    border-radius: 30% 30% 40% 40% / 20% 20% 30% 30%;
-    cursor: crosshair;
-    touch-action: none;
-  }
-
-  .drawing-controls {
-    display: flex;
-    gap: 10px;
-    margin-bottom: 15px;
-    justify-content: center;
-  }
-
-  .btn-tool {
-    background: rgba(255, 255, 255, 0.1);
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    color: #ddd;
-    padding: 6px 12px;
-    border-radius: 6px;
-    font-size: 0.8rem;
-    cursor: pointer;
-  }
-
-  .btn-tool.active {
-    background: #ffaa00;
-    color: #000;
-    border-color: #ffaa00;
-  }
 `;
 
 // --- Constants ---
@@ -406,8 +313,7 @@ const ANIMATION_DURATION_MAX = 45;
 
 // --- Components ---
 
-const LanternSVG = ({ colorVar, message, drawing, id, className }: { colorVar: number, message?: string, drawing?: string, id?: string, className?: string }) => {
-  const uniqueId = id || Math.random().toString(36).substr(2, 9);
+const LanternSVG = ({ colorVar, message, className }: { colorVar: number, message?: string, className?: string }) => {
   const hue = 30 + colorVar * 12; 
   
   const getFontSize = (msg: string) => {
@@ -415,14 +321,14 @@ const LanternSVG = ({ colorVar, message, drawing, id, className }: { colorVar: n
     const maxWordLen = Math.max(...msg.split(' ').map(w => w.length));
     
     // If there's a very long single word, force smaller text
-    if (maxWordLen > 12) return '11cqw';
-    if (maxWordLen > 9) return '16cqw';
+    if (maxWordLen > 12) return '1.25rem';
+    if (maxWordLen > 9) return '1.8rem';
 
-    if (len <= 4) return '34cqw';
-    if (len <= 10) return '27cqw';
-    if (len <= 20) return '21cqw';
-    if (len <= 35) return '14cqw';
-    return '11cqw';
+    if (len <= 4) return '3.8rem';
+    if (len <= 10) return '3.0rem';
+    if (len <= 20) return '2.4rem';
+    if (len <= 35) return '1.6rem';
+    return '1.25rem';
   };
 
   const fontSize = message ? getFontSize(message) : '0';
@@ -431,41 +337,29 @@ const LanternSVG = ({ colorVar, message, drawing, id, className }: { colorVar: n
     <div className={`lantern-container ${className || ''}`}>
       <svg viewBox="0 0 100 140" className="lantern-svg" style={{ filter: 'drop-shadow(0 0 15px rgba(255, 140, 0, 0.4))' }}>
         <defs>
-          <linearGradient id={`grad-${uniqueId}`} x1="0%" y1="0%" x2="100%" y2="0%">
+          <linearGradient id={`grad-${hue}`} x1="0%" y1="0%" x2="100%" y2="0%">
             <stop offset="0%" style={{ stopColor: `hsl(${hue}, 85%, 45%)`, stopOpacity: 0.9 }} />
             <stop offset="20%" style={{ stopColor: `hsl(${hue}, 90%, 60%)`, stopOpacity: 0.95 }} />
             <stop offset="50%" style={{ stopColor: `hsl(${hue + 5}, 95%, 65%)`, stopOpacity: 0.98 }} />
             <stop offset="80%" style={{ stopColor: `hsl(${hue}, 90%, 60%)`, stopOpacity: 0.95 }} />
             <stop offset="100%" style={{ stopColor: `hsl(${hue}, 85%, 45%)`, stopOpacity: 0.9 }} />
           </linearGradient>
-          <radialGradient id={`glow-${uniqueId}`} cx="50%" cy="65%" r="45%">
+          <radialGradient id={`glow-${hue}`} cx="50%" cy="65%" r="45%">
             <stop offset="0%" style={{ stopColor: '#fff', stopOpacity: 0.9 }} />
             <stop offset="40%" style={{ stopColor: `hsl(${hue + 10}, 100%, 70%)`, stopOpacity: 0.6 }} />
             <stop offset="100%" style={{ stopColor: `hsl(${hue}, 100%, 50%)`, stopOpacity: 0 }} />
           </radialGradient>
-          <clipPath id={`clip-${uniqueId}`}>
-             <path d="M 22,100 Q 10,60 20,20 Q 50,5 80,20 Q 90,60 78,100 Q 50,108 22,100" />
-          </clipPath>
         </defs>
         <path 
           d="M 22,100 Q 10,60 20,20 Q 50,5 80,20 Q 90,60 78,100 Q 50,108 22,100" 
-          fill={`url(#grad-${uniqueId})`} 
+          fill={`url(#grad-${hue})`} 
           stroke={`hsl(${hue}, 80%, 35%)`}
           strokeWidth="0.5"
         />
-        {drawing && (
-          <image 
-            href={drawing} 
-            x="0" y="0" height="140" width="100" 
-            clipPath={`url(#clip-${uniqueId})`} 
-            preserveAspectRatio="none"
-            opacity="0.9"
-          />
-        )}
         <ellipse 
           className="lantern-flame"
           cx="50" cy="80" rx="25" ry="20" 
-          fill={`url(#glow-${uniqueId})`} 
+          fill={`url(#glow-${hue})`} 
           style={{ animationDuration: `${1.5 + Math.abs(colorVar)}s` }}
         />
         <path d="M 20,20 Q 50,5 80,20" fill="none" stroke={`hsl(${hue}, 80%, 20%)`} strokeWidth="0.5" opacity="0.3"/>
@@ -510,7 +404,7 @@ const Lantern = ({ data, onComplete }: { data: LanternData; onComplete: (id: str
         className="lantern-wobble"
         style={{ animation: `wobble ${data.wobbleSpeed}s ease-in-out infinite alternate` }}
       >
-        <LanternSVG colorVar={data.colorVar} message={data.message} drawing={data.drawing} id={data.id} />
+        <LanternSVG colorVar={data.colorVar} message={data.message} />
       </div>
     </div>
   );
@@ -520,114 +414,18 @@ const Lantern = ({ data, onComplete }: { data: LanternData; onComplete: (id: str
 const CreatePage = () => {
   const [message, setMessage] = useState('');
   const [sent, setSent] = useState(false);
-  const [activeTab, setActiveTab] = useState<'text' | 'draw'>('text');
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [isDrawing, setIsDrawing] = useState(false);
-  // We'll use the canvas directly to get dataURL on send
-
-  useEffect(() => {
-    if (activeTab === 'draw' && canvasRef.current) {
-      const canvas = canvasRef.current;
-      const parent = canvas.parentElement;
-      if (parent && (canvas.width !== parent.offsetWidth || canvas.height !== parent.offsetHeight)) {
-        canvas.width = parent.offsetWidth;
-        canvas.height = parent.offsetHeight;
-        
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.strokeStyle = 'rgba(20, 10, 0, 0.85)';
-          ctx.lineWidth = 4;
-          ctx.lineCap = 'round';
-          ctx.lineJoin = 'round';
-        }
-      }
-    }
-  }, [activeTab]);
-
-  const startDrawing = (e: React.MouseEvent | React.TouchEvent) => {
-    setIsDrawing(true);
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    
-    const rect = canvas.getBoundingClientRect();
-    const x = ('touches' in e ? e.touches[0].clientX : e.clientX) - rect.left;
-    const y = ('touches' in e ? e.touches[0].clientY : e.clientY) - rect.top;
-    
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-  };
-
-  const draw = (e: React.MouseEvent | React.TouchEvent) => {
-    if (!isDrawing) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    
-    // Prevent scrolling only if touching canvas
-    if ('touches' in e && e.cancelable) e.preventDefault();
-    
-    const rect = canvas.getBoundingClientRect();
-    const x = ('touches' in e ? e.touches[0].clientX : e.clientX) - rect.left;
-    const y = ('touches' in e ? e.touches[0].clientY : e.clientY) - rect.top;
-    
-    ctx.lineTo(x, y);
-    ctx.stroke();
-  };
-
-  const stopDrawing = () => {
-    setIsDrawing(false);
-  };
-
-  const clearCanvas = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-  };
-
-  const getFontSize = (msg: string) => {
-    if (!msg) return '14cqw';
-    const len = msg.length;
-    const maxWordLen = Math.max(...msg.split(' ').map(w => w.length));
-    
-    if (maxWordLen > 12) return '11cqw';
-    if (maxWordLen > 9) return '16cqw';
-
-    if (len <= 4) return '34cqw';
-    if (len <= 10) return '27cqw';
-    if (len <= 20) return '21cqw';
-    if (len <= 35) return '14cqw';
-    return '11cqw';
-  };
 
   const handleSend = () => {
-    if (!message.trim() && isCanvasEmpty()) return;
+    if (!message.trim()) return;
     
-    const socket = getSocket();
-    
-    let drawingData: string | undefined = undefined;
-    if (canvasRef.current && !isCanvasEmpty()) {
-       drawingData = canvasRef.current.toDataURL();
-    }
+    socket.emit('NEW_WISH', { message });
+    // Socket.io manages the connection. For a simple 'fire and forget', this is fine.
 
-    socket.emit('NEW_WISH', { message, drawing: drawingData });
-    
     setSent(true);
     setTimeout(() => {
       setSent(false);
       setMessage('');
-      clearCanvas();
     }, 2500);
-  };
-
-  const isCanvasEmpty = () => {
-      const canvas = canvasRef.current;
-      if (!canvas) return true;
-      return false; 
   };
 
   return (
@@ -635,67 +433,24 @@ const CreatePage = () => {
       <div className="create-card">
         <div className="create-header">
           <h1>Light a Lantern</h1>
-          <p>Customize your lantern</p>
+          <p>Send your wish into the digital sky</p>
         </div>
 
-        <div className="lantern-editor">
-           <div className="lantern-editor-bg">
-              <LanternSVG colorVar={0} />
-           </div>
-           
-           {activeTab === 'text' && (
-             <textarea
-               className="lantern-editor-textarea"
-               style={{ fontSize: getFontSize(message) }}
-               value={message}
-               onChange={(e) => setMessage(e.target.value)}
-               placeholder="Your wish..."
-               maxLength={50}
-             />
-           )}
-
-           <div className="lantern-editor-overlay" style={{ display: activeTab === 'draw' ? 'block' : 'none' }}>
-             <canvas 
-               ref={canvasRef}
-               className="lantern-editor-canvas"
-               onMouseDown={startDrawing}
-               onMouseMove={draw}
-               onMouseUp={stopDrawing}
-               onMouseLeave={stopDrawing}
-               onTouchStart={startDrawing}
-               onTouchMove={draw}
-               onTouchEnd={stopDrawing}
-             />
-           </div>
-        </div>
-
-        <div className="drawing-controls">
-          <button 
-            className={`btn-tool ${activeTab === 'text' ? 'active' : ''}`} 
-            onClick={() => setActiveTab('text')}
-          >
-            Write
-          </button>
-          <button 
-            className={`btn-tool ${activeTab === 'draw' ? 'active' : ''}`} 
-            onClick={() => setActiveTab('draw')}
-          >
-            Draw
-          </button>
-          {activeTab === 'draw' && (
-            <button className="btn-tool" onClick={clearCanvas}>Clear</button>
-          )}
-          {activeTab === 'text' && (
-             <span style={{ fontSize: '0.8rem', color: '#888', alignSelf: 'center', marginLeft: 'auto' }}>
-               {message.length}/50
-             </span>
-          )}
+        <div className="input-area">
+          <textarea
+            className="create-input"
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+            placeholder="Type your wish here..."
+            maxLength={50}
+          />
+          <div className="char-count">{message.length}/50</div>
         </div>
 
         <button 
           className="btn-send" 
           onClick={handleSend}
-          disabled={sent}
+          disabled={!message || sent}
         >
           {sent ? 'Sent!' : 'Release Lantern 🏮'}
         </button>
@@ -703,7 +458,7 @@ const CreatePage = () => {
         {sent && (
           <div className="success-overlay">
             <div className="sending-lantern">
-              <LanternSVG colorVar={0} message={message} drawing={canvasRef.current?.toDataURL()} />
+              <LanternSVG colorVar={0} message="" />
             </div>
             <div className="success-text">Wish Released...</div>
           </div>
@@ -730,24 +485,23 @@ const DisplayPage = () => {
     setStars(newStars);
 
     // Setup Socket Listener
-    const socket = getSocket();
-    
-    socket.on('connect', () => {
-      console.log('Connected to lantern server');
-    });
-
-    socket.on('NEW_WISH', (data) => {
-      if (data && (data.message || data.drawing)) {
-        addLantern(data.message, data.drawing);
+    const onConnect = () => console.log('Connected to lantern server');
+    const onNewWish = (data: { message: string }) => {
+      if (data && data.message) {
+        addLantern(data.message);
       }
-    });
+    };
+
+    socket.on('connect', onConnect);
+    socket.on('NEW_WISH', onNewWish);
 
     return () => {
-      socket.disconnect();
+      socket.off('connect', onConnect);
+      socket.off('NEW_WISH', onNewWish);
     };
   }, []);
 
-  const addLantern = (message: string, drawing?: string) => {
+  const addLantern = (message: string) => {
     const currentSide = lastSideRef.current === 'left' ? 'right' : 'left';
     lastSideRef.current = currentSide;
     
@@ -757,8 +511,7 @@ const DisplayPage = () => {
 
     const newLantern: LanternData = {
       id: Date.now().toString() + Math.random().toString(),
-      message: message || '',
-      drawing,
+      message,
       x: xPos,
       speed: Math.random() * (ANIMATION_DURATION_MAX - ANIMATION_DURATION_MIN) + ANIMATION_DURATION_MIN,
       size: Math.random() * 0.3 + 0.85,
